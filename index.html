@@ -1,0 +1,1361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JJ Family Restaurant — Food Billing Management System</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <!-- Firebase v8 -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- jsPDF & AutoTable for crisp PDF receipt & report generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#fff7ed',
+                            100: '#ffedd5',
+                            200: '#fed7aa',
+                            300: '#fdba74',
+                            400: '#fb923c',
+                            500: '#f97316',
+                            600: '#ea580c',
+                            700: '#c2410c',
+                            800: '#9a3412',
+                            900: '#7c2d12',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        @keyframes slideUpFade {
+            0% {
+                opacity: 0;
+                transform: translateY(14px) scale(0.98);
+            }
+            100% {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        @keyframes popBounce {
+            0% { transform: scale(1); }
+            40% { transform: scale(1.18); }
+            75% { transform: scale(0.95); }
+            100% { transform: scale(1); }
+        }
+
+        @keyframes slideInRight {
+            0% {
+                opacity: 0;
+                transform: translateX(24px);
+            }
+            100% {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        .animate-card-enter {
+            animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        .animate-pop {
+            animation: popBounce 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        .animate-bill-item {
+            animation: slideInRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        .active-card-ring {
+            border-color: #f97316;
+            box-shadow: 0 10px 25px -5px rgba(249, 115, 22, 0.16), 0 4px 10px -2px rgba(249, 115, 22, 0.08);
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        @media (max-width: 767px) {
+            header > div {
+                height: auto;
+                min-height: 4rem;
+                padding-top: 0.5rem;
+                padding-bottom: 0.5rem;
+                flex-wrap: wrap;
+            }
+
+            header > div > nav {
+                order: 3;
+                flex: 1 0 100%;
+            }
+
+            header > div > nav button {
+                flex: 1;
+                justify-content: center;
+                gap: 0.375rem;
+                padding-left: 0.5rem;
+                padding-right: 0.5rem;
+                font-size: 0.75rem;
+            }
+
+            header > div > div:last-child {
+                margin-left: auto;
+            }
+
+            main {
+                padding-top: 1rem;
+                padding-bottom: 1rem;
+            }
+
+            #view-pos {
+                gap: 1rem;
+            }
+
+            #category-pills {
+                min-width: 0;
+                scrollbar-width: thin;
+            }
+
+            #view-history > div:first-child > div:first-child {
+                align-items: stretch;
+            }
+
+            #history-date-filter {
+                min-width: 0;
+                width: 100%;
+            }
+
+            #toast-container {
+                right: 0.75rem;
+                bottom: 0.75rem;
+                left: 0.75rem;
+                align-items: stretch;
+            }
+
+            #toast-container > div {
+                max-width: 100%;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                scroll-behavior: auto !important;
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col antialiased selection:bg-brand-500 selection:text-white">
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            <!-- Brand Logo -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-amber-600 text-white flex items-center justify-center shadow-md shadow-brand-500/25">
+                    <i data-lucide="utensils" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="font-display font-extrabold text-lg sm:text-xl tracking-tight text-slate-900 leading-none">
+                        JJ Family <span class="text-brand-600">Restaurant</span>
+                    </h1>
+                    <p class="text-[11px] font-medium text-slate-500 mt-0.5 hidden sm:block">Smart Food Billing &amp; Date-Wise Ledger</p>
+                </div>
+            </div>
+
+            <!-- Navigation Tabs -->
+            <nav class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+                <button id="tab-pos-btn" onclick="switchView('pos')" class="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-200 bg-white text-brand-600 shadow-xs cursor-pointer">
+                    <i data-lucide="calculator" class="w-4 h-4"></i>
+                    <span>Billing Counter</span>
+                </button>
+                <button id="tab-history-btn" onclick="switchView('history')" class="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-200 text-slate-600 hover:text-slate-900 cursor-pointer">
+                    <i data-lucide="calendar-days" class="w-4 h-4"></i>
+                    <span>Date-Wise Bills</span>
+                    <span id="saved-bills-badge" class="ml-0.5 px-1.5 py-0.5 text-xs font-bold rounded-full bg-brand-100 text-brand-700">0</span>
+                </button>
+            </nav>
+
+            <!-- Live Clock & Quick Add Food Button -->
+            <div class="flex items-center gap-3">
+                <div class="hidden md:flex flex-col items-end text-right">
+                    <span id="live-date-display" class="text-xs font-bold text-slate-700"></span>
+                    <span id="live-time-display" class="text-[11px] font-medium text-slate-400 tabular-nums"></span>
+                </div>
+                <button onclick="openAddFoodModal()" class="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition-all shadow-sm cursor-pointer">
+                    <i data-lucide="plus-circle" class="w-4 h-4 text-brand-400"></i>
+                    <span class="hidden sm:inline">Add Food Item</span>
+                    <span class="sm:hidden">New</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Application Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- VIEW 1: POS BILLING COUNTER -->
+        <section id="view-pos" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- Left Column: Menu Selection -->
+            <div class="lg:col-span-7 xl:col-span-8 space-y-5">
+                <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3 items-center justify-between">
+                    <div class="relative w-full sm:w-72">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="menu-search" oninput="renderMenuGrid()" placeholder="Search Samosa, Tea, Dosa..." class="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all">
+                    </div>
+
+                    <div class="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0" id="category-pills">
+                        <button onclick="setCategory('All')" data-cat="All" class="cat-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-brand-500 text-white shadow-xs transition-all cursor-pointer whitespace-nowrap">All Items</button>
+                        <button onclick="setCategory('Tiffin & Dosa')" data-cat="Tiffin & Dosa" class="cat-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all cursor-pointer whitespace-nowrap">Tiffin &amp; Dosa</button>
+                        <button onclick="setCategory('Snacks & Tea')" data-cat="Snacks & Tea" class="cat-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all cursor-pointer whitespace-nowrap">Tea &amp; Snacks</button>
+                        <button onclick="setCategory('Combos & Parcel')" data-cat="Combos & Parcel" class="cat-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all cursor-pointer whitespace-nowrap">Combos &amp; Parcel</button>
+                    </div>
+                </div>
+
+                <div id="food-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+            </div>
+
+            <!-- Right Column: Live Billing Summary & Receipt Panel -->
+            <div class="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 space-y-4">
+                <div class="bg-white rounded-3xl border border-slate-200/90 shadow-lg shadow-slate-200/50 overflow-hidden flex flex-col">
+                    <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white p-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-9 h-9 rounded-xl bg-brand-500/20 border border-brand-400/30 flex items-center justify-center text-brand-400">
+                                    <i data-lucide="receipt" class="w-5 h-5"></i>
+                                </div>
+                                <div>
+                                    <h2 class="font-display font-bold text-base tracking-tight">Current Order Bill</h2>
+                                    <p class="text-xs text-slate-400" id="current-bill-id-label">Bill #INV-1001</p>
+                                </div>
+                            </div>
+                            <button onclick="clearCurrentBill()" title="Reset Order" class="text-xs font-medium text-slate-300 hover:text-white bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer">
+                                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                                <span>Clear</span>
+                            </button>
+                        </div>
+
+                        <div class="mt-4 pt-3.5 border-t border-white/10 grid grid-cols-2 gap-2.5 text-xs">
+                            <div class="bg-white/5 rounded-xl px-3 py-2 border border-white/10">
+                                <span class="text-slate-400 block text-[10px] uppercase tracking-wider font-semibold">Billing Date</span>
+                                <input type="date" id="bill-date-input" class="bg-transparent text-white font-semibold text-xs focus:outline-none w-full mt-0.5 cursor-pointer">
+                            </div>
+                            <div class="bg-white/5 rounded-xl px-3 py-2 border border-white/10">
+                                <span class="text-slate-400 block text-[10px] uppercase tracking-wider font-semibold">Customer / Table</span>
+                                <input type="text" id="customer-name-input" placeholder="Walk-in Guest" class="bg-transparent text-white placeholder-slate-400 font-semibold text-xs focus:outline-none w-full mt-0.5">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="p-4 max-h-[340px] overflow-y-auto divide-y divide-slate-100" id="bill-items-container"></div>
+
+                    <div class="bg-slate-50/90 border-t border-slate-200/80 p-5 space-y-3">
+                        <div class="flex items-center justify-between text-sm">
+                            <span class="text-slate-600 font-medium flex items-center gap-1.5">
+                                <i data-lucide="shopping-bag" class="w-4 h-4 text-brand-500"></i>
+                                Total Items Quantity
+                            </span>
+                            <span id="summary-total-items" class="inline-flex items-center justify-center px-3 py-0.5 rounded-full text-sm font-extrabold bg-brand-100 text-brand-700 tabular-nums">0</span>
+                        </div>
+
+                        <div class="flex items-center justify-between text-sm">
+                            <span class="text-slate-500">Item Subtotal</span>
+                            <span id="summary-subtotal" class="font-semibold text-slate-800 tabular-nums">₹0.00</span>
+                        </div>
+
+                        <div class="flex items-center justify-between text-sm">
+                            <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-500 hover:text-slate-700">
+                                <input type="checkbox" id="gst-toggle" onchange="updateBillCalculations()" class="w-4 h-4 rounded accent-brand-500 cursor-pointer">
+                                <span>Include GST (5%)</span>
+                            </label>
+                            <span id="summary-gst" class="font-medium text-slate-600 tabular-nums">₹0.00</span>
+                        </div>
+
+                        <div class="pt-3 border-t border-dashed border-slate-300 flex items-center justify-between">
+                            <div>
+                                <span class="text-xs font-bold uppercase tracking-wider text-slate-400 block">Grand Total</span>
+                                <span class="text-[11px] text-slate-400">Inclusive of selected taxes</span>
+                            </div>
+                            <div id="summary-grand-total" class="font-display font-extrabold text-2xl sm:text-3xl text-slate-900 tabular-nums tracking-tight">
+                                ₹0.00
+                            </div>
+                        </div>
+
+                        <div class="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <button onclick="saveAndStoreBill()" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-600 hover:to-brand-700 active:scale-[0.98] text-white font-bold text-sm shadow-md shadow-brand-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer">
+                                <i data-lucide="save" class="w-4 h-4"></i>
+                                <span>Store Bill</span>
+                            </button>
+                            <button onclick="downloadCurrentBillPDF()" class="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white font-bold text-sm shadow-md shadow-slate-900/15 flex items-center justify-center gap-2 transition-all cursor-pointer">
+                                <i data-lucide="file-down" class="w-4 h-4 text-emerald-400"></i>
+                                <span>Download PDF</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- VIEW 2: DATE-WISE STORED BILLS & ANALYTICS PANEL -->
+        <section id="view-history" class="hidden space-y-6 animate-card-enter">
+            <div class="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-xs">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-100">
+                    <div>
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-50 text-brand-700 text-xs font-bold mb-2">
+                            <i data-lucide="database" class="w-3.5 h-3.5"></i>
+                            <span>Date-Wise Stored Sales Panel</span>
+                        </div>
+                        <h2 class="font-display font-extrabold text-xl sm:text-2xl text-slate-900">Stored Bills &amp; Daily Ledger</h2>
+                        <p class="text-sm text-slate-500 mt-0.5">Filter completed bills by date, inspect itemized orders, or export PDF statements.</p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2">
+                            <i data-lucide="calendar" class="w-4 h-4 text-brand-600"></i>
+                            <label for="history-date-filter" class="text-xs font-semibold text-slate-500">Select Date:</label>
+                            <input type="date" id="history-date-filter" onchange="renderHistoryPanel()" class="bg-transparent text-sm font-bold text-slate-800 focus:outline-none cursor-pointer">
+                        </div>
+                        <button onclick="showAllDatesHistory()" id="btn-all-dates" class="px-3.5 py-2.5 rounded-xl text-xs font-bold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all cursor-pointer">
+                            Show All Dates
+                        </button>
+                        <button onclick="downloadDateSummaryPDF()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white shadow-sm flex items-center gap-1.5 transition-all cursor-pointer">
+                            <i data-lucide="download" class="w-4 h-4"></i>
+                            <span>Export Date Report (PDF)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5">
+                    <div class="bg-gradient-to-br from-orange-50 to-amber-50/60 border border-brand-200/70 rounded-2xl p-4 flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-2xl bg-brand-500 text-white flex items-center justify-center shadow-sm">
+                            <i data-lucide="indian-rupee" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-brand-800/70">Total Revenue</span>
+                            <div id="kpi-total-revenue" class="font-display font-extrabold text-2xl text-slate-900 tabular-nums mt-0.5">₹0.00</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-blue-50 to-indigo-50/60 border border-blue-200/70 rounded-2xl p-4 flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+                            <i data-lucide="file-check-2" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-blue-800/70">Stored Bills</span>
+                            <div id="kpi-total-bills" class="font-display font-extrabold text-2xl text-slate-900 tabular-nums mt-0.5">0</div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gradient-to-br from-emerald-50 to-teal-50/60 border border-emerald-200/70 rounded-2xl p-4 flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                            <i data-lucide="package-check" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-emerald-800/70">Total Food Items Sold</span>
+                            <div id="kpi-total-items-sold" class="font-display font-extrabold text-2xl text-slate-900 tabular-nums mt-0.5">0</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="history-bills-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </section>
+    </main>
+
+    <!-- MODAL: ADD NEW CUSTOM FOOD ITEM -->
+    <div id="add-food-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden animate-card-enter">
+            <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="utensils-crossed" class="w-5 h-5 text-brand-400"></i>
+                    <h3 class="font-display font-bold text-base">Create New Food Item</h3>
+                </div>
+                <button onclick="closeAddFoodModal()" class="text-slate-400 hover:text-white p-1 rounded-lg transition-colors cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="add-food-form" onsubmit="handleCreateFoodItem(event)" class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Food Item Name *</label>
+                    <input type="text" id="new-food-name" required placeholder="e.g., Paneer Samosa, Veg Puff" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Price (₹) *</label>
+                        <input type="number" id="new-food-price" required min="1" step="1" placeholder="e.g., 20" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Category</label>
+                        <select id="new-food-category" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
+                            <option value="Tiffin &amp; Dosa">Tiffin &amp; Dosa</option>
+                            <option value="Snacks &amp; Tea">Tea &amp; Snacks</option>
+                            <option value="Combos &amp; Parcel">Combos &amp; Parcel</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Food Image URL / Google Photo</label>
+                        <button type="button" onclick="openGoogleImageSearch()" class="inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 hover:text-brand-700 cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5"></i>
+                            <span>Find on Google Images</span>
+                        </button>
+                    </div>
+                    <input type="url" id="new-food-image" oninput="previewImageUrl(this.value)" placeholder="Paste Google Image address or leave blank..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
+                    <div class="mt-2 flex items-center justify-between gap-2">
+                        <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer transition-colors">
+                            <i data-lucide="upload" class="w-3.5 h-3.5 text-brand-600"></i>
+                            <span>Upload Photo</span>
+                            <input type="file" id="new-food-file" accept="image/*" onchange="handleLocalImageUpload(event)" class="hidden">
+                        </label>
+                        <span id="upload-status-text" class="text-[11px] text-slate-400 truncate">Supports URL or local image</span>
+                    </div>
+                    <div id="image-preview-box" class="mt-3 hidden items-center gap-3 p-2 rounded-xl bg-slate-50 border border-slate-200">
+                        <img id="image-preview-thumb" src="" alt="Preview" class="w-12 h-12 rounded-lg object-cover bg-slate-200">
+                        <span class="text-xs font-medium text-slate-600">Image preview ready</span>
+                    </div>
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2.5">
+                    <button type="button" onclick="closeAddFoodModal()" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-brand-500 hover:bg-brand-600 text-white shadow-md shadow-brand-500/20 transition-all cursor-pointer">Add to Menu</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- TOAST NOTIFICATION CONTAINER -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 pointer-events-none"></div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyCqFIyVhPXx1r5W4fJM4nOii09AIxi0vKQ",
+            authDomain: "contactform-85948.firebaseapp.com",
+            databaseURL: "https://contactform-85948-default-rtdb.firebaseio.com",
+            projectId: "contactform-85948",
+            storageBucket: "contactform-85948.appspot.com",
+            messagingSenderId: "901007557564",
+            appId: "1:901007557564:web:25b92b3224f24d85be21b9"
+        };
+
+        let db = null;
+        try {
+            if (window.firebase) {
+                firebase.initializeApp(firebaseConfig);
+                db = firebase.database();
+            }
+        } catch (err) {
+            console.warn('Firebase init notice:', err);
+        }
+
+        const STORAGE_KEYS = {
+            MENU: 'jj_restaurant_menu_v1',
+            BILLS: 'jj_restaurant_bills_v1',
+            BILL_COUNTER: 'jj_restaurant_counter_v1'
+        };
+
+        const DEFAULT_MENU_ITEMS = [
+            {
+                id: 'item-tea',
+                name: 'Tea (Chai)',
+                price: 15,
+                category: 'Snacks & Tea',
+                badge: 'Hot Tea • ₹15',
+                image: 'https://images.unsplash.com/photo-1561336313-0bd5e0b27ec8?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: 'b45309'
+            },
+            {
+                id: 'item-parcel',
+                name: 'Parcel (Takeaway Pack)',
+                price: 20,
+                category: 'Combos & Parcel',
+                badge: 'Parcel • ₹20',
+                image: 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: '475569'
+            },
+            {
+                id: 'item-vada',
+                name: 'Vada (Medu Vada)',
+                price: 12,
+                category: 'Tiffin & Dosa',
+                badge: 'Crispy • ₹12',
+                image: 'https://images.unsplash.com/photo-1630383249896-424e482df921?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: 'd97706'
+            },
+            {
+                id: 'item-idli',
+                name: 'Idli (Steamed Rice Cake)',
+                price: 12,
+                category: 'Tiffin & Dosa',
+                badge: 'Soft Idli • ₹12',
+                image: 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: '0284c7'
+            },
+            {
+                id: 'item-dosa',
+                name: 'Dosa (Plain Dosa)',
+                price: 30,
+                category: 'Tiffin & Dosa',
+                badge: 'Classic • ₹30',
+                image: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: 'ea580c'
+            },
+            {
+                id: 'item-kal-dosa',
+                name: 'Kal Dosa',
+                price: 30,
+                category: 'Tiffin & Dosa',
+                badge: 'Tawa Roast • ₹30',
+                image: 'https://images.unsplash.com/photo-1610192244261-3f33de3f55e4?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: 'c2410c'
+            },
+            {
+                id: 'item-nysu',
+                name: 'Nysu (Nice Ghee Roast)',
+                price: 50,
+                category: 'Tiffin & Dosa',
+                badge: 'Ghee Special • ₹50',
+                image: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: 'f59e0b'
+            },
+            {
+                id: 'item-pongal',
+                name: 'Pongal (Ven Pongal)',
+                price: 50,
+                category: 'Tiffin & Dosa',
+                badge: 'Ghee & Cashew • ₹50',
+                image: 'https://images.unsplash.com/photo-1626132647523-66f5bf380027?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: 'ca8a04'
+            },
+            {
+                id: 'item-poori',
+                name: 'Poori (1 Pc)',
+                price: 15,
+                category: 'Tiffin & Dosa',
+                badge: 'Fluffy Poori • ₹15',
+                image: 'https://images.unsplash.com/photo-1606491956689-2ea866880c84?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: 'ea580c'
+            },
+            {
+                id: 'item-kizhangu',
+                name: 'Kizhangu (Potato Masala)',
+                price: 10,
+                category: 'Tiffin & Dosa',
+                badge: 'Side Dish • ₹10',
+                image: 'https://images.unsplash.com/photo-1631452180519-c014fe946bc7?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: 'eab308'
+            },
+            {
+                id: 'item-poori-kizhangu',
+                name: 'Poori + Kizhangu Combo',
+                price: 25,
+                category: 'Combos & Parcel',
+                badge: '₹15 + ₹10 Combo',
+                image: 'https://images.unsplash.com/photo-1606491956689-2ea866880c84?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: '16a34a'
+            },
+            {
+                id: 'item-samosa',
+                name: 'Samosa',
+                price: 20,
+                category: 'Snacks & Tea',
+                badge: 'Crispy • ₹20',
+                image: 'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=600&q=80',
+                fallbackColor: 'f97316'
+            }
+        ];
+
+        let menuItems = loadMenuLocal();
+        let storedBills = loadBillsLocal();
+        let billCounter = loadBillCounterLocal();
+        let currentBill = {};
+        let activeCategory = 'All';
+        let showingAllDates = false;
+        let uploadedImageDataUrl = '';
+
+        function getTodayISO() {
+            const now = new Date();
+            const offset = now.getTimezoneOffset();
+            const local = new Date(now.getTime() - offset * 60 * 1000);
+            return local.toISOString().split('T')[0];
+        }
+
+        function formatCurrency(amount) {
+            return '₹' + Number(amount || 0).toLocaleString('en-IN', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        function getFallbackImage(name, colorHex = 'f97316') {
+            const encoded = encodeURIComponent(name);
+            return `https://placehold.co/600x400/${colorHex}/ffffff?text=${encoded}&font=montserrat`;
+        }
+
+        function loadMenuLocal() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEYS.MENU);
+                if (!raw) return [...DEFAULT_MENU_ITEMS];
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) && parsed.length ? parsed : [...DEFAULT_MENU_ITEMS];
+            } catch {
+                return [...DEFAULT_MENU_ITEMS];
+            }
+        }
+
+        function saveMenu() {
+            localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(menuItems));
+            if (db) {
+                db.ref('jj_restaurant/menu').set(menuItems).catch(() => {});
+            }
+        }
+
+        function loadBillsLocal() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEYS.BILLS);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch {
+                return [];
+            }
+        }
+
+        function saveBills() {
+            localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(storedBills));
+            updateSavedBillsBadge();
+            if (db) {
+                db.ref('jj_restaurant/bills').set(storedBills).catch(() => {});
+            }
+        }
+
+        function loadBillCounterLocal() {
+            const raw = parseInt(localStorage.getItem(STORAGE_KEYS.BILL_COUNTER), 10);
+            return Number.isFinite(raw) && raw >= 1001 ? raw : 1001;
+        }
+
+        function incrementBillCounter() {
+            billCounter += 1;
+            localStorage.setItem(STORAGE_KEYS.BILL_COUNTER, String(billCounter));
+            if (db) {
+                db.ref('jj_restaurant/billCounter').set(billCounter).catch(() => {});
+            }
+            updateCurrentBillIdLabel();
+        }
+
+        function syncWithFirebase() {
+            if (!db) return;
+
+            db.ref('jj_restaurant/menu').once('value').then(snap => {
+                const val = snap.val();
+                if (Array.isArray(val) && val.length) {
+                    menuItems = val.filter(Boolean);
+                    localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(menuItems));
+                    renderMenuGrid();
+                } else {
+                    db.ref('jj_restaurant/menu').set(menuItems).catch(() => {});
+                }
+            }).catch(() => {});
+
+            db.ref('jj_restaurant/bills').on('value', snap => {
+                const val = snap.val();
+                if (Array.isArray(val)) {
+                    storedBills = val.filter(Boolean);
+                    localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(storedBills));
+                    updateSavedBillsBadge();
+                    if (!document.getElementById('view-history').classList.contains('hidden')) {
+                        renderHistoryPanel();
+                    }
+                }
+            });
+
+            db.ref('jj_restaurant/billCounter').on('value', snap => {
+                const val = parseInt(snap.val(), 10);
+                if (Number.isFinite(val) && val > billCounter) {
+                    billCounter = val;
+                    localStorage.setItem(STORAGE_KEYS.BILL_COUNTER, String(billCounter));
+                    updateCurrentBillIdLabel();
+                }
+            });
+        }
+
+        function updateCurrentBillIdLabel() {
+            document.getElementById('current-bill-id-label').textContent = `Bill #INV-${billCounter}`;
+        }
+
+        function updateSavedBillsBadge() {
+            document.getElementById('saved-bills-badge').textContent = storedBills.length;
+        }
+
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('live-date-display').textContent = now.toLocaleDateString('en-IN', {
+                weekday: 'short',
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric'
+            });
+            document.getElementById('live-time-display').textContent = now.toLocaleTimeString('en-IN', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bg = type === 'success'
+                ? 'bg-slate-900 text-white border-l-4 border-emerald-400'
+                : 'bg-slate-900 text-white border-l-4 border-brand-500';
+
+            toast.className = `${bg} px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm font-semibold flex items-center gap-2.5 animate-bill-item pointer-events-auto`;
+            toast.innerHTML = `
+                <i data-lucide="${type === 'success' ? 'check-circle-2' : 'info'}" class="w-4 h-4 ${type === 'success' ? 'text-emerald-400' : 'text-brand-400'}"></i>
+                <span>${message}</span>
+            `;
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(8px)';
+                toast.style.transition = 'all 0.25s ease';
+                setTimeout(() => toast.remove(), 260);
+            }, 2600);
+        }
+
+        function switchView(viewName) {
+            const posView = document.getElementById('view-pos');
+            const historyView = document.getElementById('view-history');
+            const posBtn = document.getElementById('tab-pos-btn');
+            const historyBtn = document.getElementById('tab-history-btn');
+
+            if (viewName === 'pos') {
+                posView.classList.remove('hidden');
+                historyView.classList.add('hidden');
+                posBtn.className = 'flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-200 bg-white text-brand-600 shadow-xs cursor-pointer';
+                historyBtn.className = 'flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-200 text-slate-600 hover:text-slate-900 cursor-pointer';
+            } else {
+                posView.classList.add('hidden');
+                historyView.classList.remove('hidden');
+                historyBtn.className = 'flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-200 bg-white text-brand-600 shadow-xs cursor-pointer';
+                posBtn.className = 'flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-200 text-slate-600 hover:text-slate-900 cursor-pointer';
+
+                const filterInput = document.getElementById('history-date-filter');
+                if (!filterInput.value) {
+                    filterInput.value = getTodayISO();
+                }
+                renderHistoryPanel();
+            }
+            lucide.createIcons();
+        }
+
+        function setCategory(cat) {
+            activeCategory = cat;
+            document.querySelectorAll('.cat-pill').forEach(btn => {
+                const isSelected = btn.dataset.cat === cat;
+                btn.className = isSelected
+                    ? 'cat-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-brand-500 text-white shadow-xs transition-all cursor-pointer whitespace-nowrap'
+                    : 'cat-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all cursor-pointer whitespace-nowrap';
+            });
+            renderMenuGrid();
+        }
+
+        function renderMenuGrid() {
+            const grid = document.getElementById('food-grid');
+            const query = (document.getElementById('menu-search').value || '').trim().toLowerCase();
+
+            const filtered = menuItems.filter(item => {
+                const matchesCat = activeCategory === 'All' || item.category === activeCategory;
+                const matchesQuery = !query ||
+                    item.name.toLowerCase().includes(query) ||
+                    item.category.toLowerCase().includes(query) ||
+                    String(item.price).includes(query);
+                return matchesCat && matchesQuery;
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-span-full bg-white rounded-3xl border border-slate-200 p-10 text-center">
+                        <i data-lucide="search-x" class="w-10 h-10 text-slate-300 mx-auto mb-2"></i>
+                        <p class="font-bold text-slate-700">No matching food items found</p>
+                        <p class="text-xs text-slate-400 mt-1">Try another search term or click "Add Food Item" to create one.</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            grid.innerHTML = filtered.map((item, idx) => {
+                const qty = currentBill[item.id] || 0;
+                const lineTotal = item.price * qty;
+                const fallback = getFallbackImage(item.name, item.fallbackColor || 'f97316');
+
+                return `
+                    <article id="card-${item.id}" style="animation-delay: ${Math.min(idx * 35, 280)}ms" class="animate-card-enter bg-white rounded-2xl border ${qty > 0 ? 'active-card-ring' : 'border-slate-200/90 hover:border-brand-300'} overflow-hidden transition-all duration-200 flex flex-col justify-between group">
+                        <div>
+                            <div class="relative h-36 bg-slate-100 overflow-hidden">
+                                <img src="${item.image || fallback}" alt="${item.name}" onerror="this.onerror=null;this.src='${fallback}'" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+                                <span class="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-slate-900/80 backdrop-blur-xs text-white text-[11px] font-bold">
+                                    ${item.badge || `₹${item.price}`}
+                                </span>
+                                ${qty > 0 ? `
+                                    <span class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-brand-500 text-white text-xs font-extrabold shadow-md">
+                                        ${qty} in bill
+                                    </span>
+                                ` : ''}
+                            </div>
+
+                            <div class="p-4">
+                                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">${item.category}</span>
+                                <h3 class="font-display font-bold text-slate-900 text-base mt-0.5 leading-snug">${item.name}</h3>
+                                <div class="mt-2 flex items-baseline justify-between">
+                                    <span class="font-display font-extrabold text-lg text-brand-600 tabular-nums">₹${item.price}</span>
+                                    ${qty > 0 ? `<span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md tabular-nums">Total: ₹${lineTotal}</span>` : ''}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="px-4 pb-4">
+                            ${qty === 0 ? `
+                                <button onclick="changeQuantity('${item.id}', 1)" class="w-full py-2.5 px-3 rounded-xl bg-brand-50 hover:bg-brand-500 text-brand-700 hover:text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer">
+                                    <i data-lucide="plus" class="w-4 h-4"></i>
+                                    <span>Add to Bill</span>
+                                </button>
+                            ` : `
+                                <div class="flex items-center justify-between bg-slate-100 rounded-xl p-1 border border-slate-200">
+                                    <button onclick="changeQuantity('${item.id}', -1)" class="w-9 h-8 rounded-lg bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-600 flex items-center justify-center shadow-2xs transition-all cursor-pointer">
+                                        <i data-lucide="minus" class="w-4 h-4"></i>
+                                    </button>
+                                    <span class="font-extrabold text-sm text-slate-900 tabular-nums px-2">${qty}</span>
+                                    <button onclick="changeQuantity('${item.id}', 1)" class="w-9 h-8 rounded-lg bg-brand-500 hover:bg-brand-600 text-white flex items-center justify-center shadow-2xs transition-all cursor-pointer">
+                                        <i data-lucide="plus" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
+                            `}
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function changeQuantity(itemId, delta) {
+            const currentQty = currentBill[itemId] || 0;
+            const nextQty = Math.max(0, currentQty + delta);
+
+            if (nextQty === 0) {
+                delete currentBill[itemId];
+            } else {
+                currentBill[itemId] = nextQty;
+            }
+
+            renderMenuGrid();
+            renderBillPanel();
+
+            const card = document.getElementById(`card-${itemId}`);
+            if (card) {
+                card.classList.remove('animate-pop');
+                void card.offsetWidth;
+                card.classList.add('animate-pop');
+            }
+        }
+
+        function renderBillPanel() {
+            const container = document.getElementById('bill-items-container');
+            const entries = Object.entries(currentBill)
+                .map(([id, qty]) => {
+                    const item = menuItems.find(m => m.id === id);
+                    return item ? { item, qty, total: item.price * qty } : null;
+                })
+                .filter(Boolean);
+
+            if (entries.length === 0) {
+                container.innerHTML = `
+                    <div class="py-10 text-center space-y-2">
+                        <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                            <i data-lucide="shopping-basket" class="w-6 h-6"></i>
+                        </div>
+                        <p class="text-sm font-bold text-slate-600">Your bill is empty</p>
+                        <p class="text-xs text-slate-400 max-w-[220px] mx-auto">Click any food item or use + / - to start billing.</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                updateBillCalculations();
+                return;
+            }
+
+            container.innerHTML = entries.map(({ item, qty, total }) => `
+                <div class="py-3 flex items-center justify-between gap-3 animate-bill-item">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-bold text-slate-800 truncate">${item.name}</p>
+                        <p class="text-xs text-slate-400 tabular-nums">₹${item.price} × ${qty}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="changeQuantity('${item.id}', -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer">
+                            <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <span class="w-6 text-center text-xs font-extrabold text-slate-900 tabular-nums">${qty}</span>
+                        <button onclick="changeQuantity('${item.id}', 1)" class="w-7 h-7 rounded-lg bg-brand-100 hover:bg-brand-200 text-brand-700 flex items-center justify-center cursor-pointer">
+                            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                    <div class="text-right min-w-[68px]">
+                        <span class="text-sm font-extrabold text-slate-900 tabular-nums">${formatCurrency(total)}</span>
+                    </div>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+            updateBillCalculations();
+        }
+
+        function updateBillCalculations() {
+            let totalItems = 0;
+            let subtotal = 0;
+
+            for (const [id, qty] of Object.entries(currentBill)) {
+                const item = menuItems.find(m => m.id === id);
+                if (item && qty > 0) {
+                    totalItems += qty;
+                    subtotal += item.price * qty;
+                }
+            }
+
+            const gstEnabled = document.getElementById('gst-toggle').checked;
+            const gstAmount = gstEnabled ? subtotal * 0.05 : 0;
+            const grandTotal = subtotal + gstAmount;
+
+            const itemsEl = document.getElementById('summary-total-items');
+            itemsEl.textContent = totalItems;
+            itemsEl.classList.remove('animate-pop');
+            void itemsEl.offsetWidth;
+            itemsEl.classList.add('animate-pop');
+
+            document.getElementById('summary-subtotal').textContent = formatCurrency(subtotal);
+            document.getElementById('summary-gst').textContent = formatCurrency(gstAmount);
+            document.getElementById('summary-grand-total').textContent = formatCurrency(grandTotal);
+        }
+
+        function clearCurrentBill() {
+            currentBill = {};
+            document.getElementById('customer-name-input').value = '';
+            document.getElementById('gst-toggle').checked = false;
+            renderMenuGrid();
+            renderBillPanel();
+        }
+
+        function saveAndStoreBill() {
+            const entries = Object.entries(currentBill)
+                .map(([id, qty]) => {
+                    const item = menuItems.find(m => m.id === id);
+                    return item && qty > 0 ? {
+                        id: item.id,
+                        name: item.name,
+                        price: item.price,
+                        qty,
+                        lineTotal: item.price * qty
+                    } : null;
+                })
+                .filter(Boolean);
+
+            if (entries.length === 0) {
+                showToast('Add at least one food item before storing a bill.', 'info');
+                return;
+            }
+
+            const billDate = document.getElementById('bill-date-input').value || getTodayISO();
+            const customerName = (document.getElementById('customer-name-input').value || '').trim() || 'Walk-in Guest';
+            const gstEnabled = document.getElementById('gst-toggle').checked;
+            const totalItems = entries.reduce((sum, e) => sum + e.qty, 0);
+            const subtotal = entries.reduce((sum, e) => sum + e.lineTotal, 0);
+            const gstAmount = gstEnabled ? subtotal * 0.05 : 0;
+            const grandTotal = subtotal + gstAmount;
+
+            const record = {
+                invoiceId: `INV-${billCounter}`,
+                date: billDate,
+                createdAt: new Date().toISOString(),
+                customerName,
+                items: entries,
+                totalItems,
+                subtotal,
+                gstEnabled,
+                gstAmount,
+                grandTotal
+            };
+
+            storedBills.unshift(record);
+            saveBills();
+            incrementBillCounter();
+            clearCurrentBill();
+
+            document.getElementById('history-date-filter').value = billDate;
+            showingAllDates = false;
+            showToast(`Bill #${record.invoiceId} stored for ${billDate}!`, 'success');
+        }
+
+        function renderHistoryPanel() {
+            const filterDate = document.getElementById('history-date-filter').value || getTodayISO();
+            const allBtn = document.getElementById('btn-all-dates');
+
+            allBtn.className = showingAllDates
+                ? 'px-3.5 py-2.5 rounded-xl text-xs font-bold border border-brand-500 bg-brand-50 text-brand-700 transition-all cursor-pointer'
+                : 'px-3.5 py-2.5 rounded-xl text-xs font-bold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all cursor-pointer';
+
+            const filteredBills = showingAllDates
+                ? storedBills
+                : storedBills.filter(b => b.date === filterDate);
+
+            const revenue = filteredBills.reduce((sum, b) => sum + Number(b.grandTotal || 0), 0);
+            const itemsSold = filteredBills.reduce((sum, b) => sum + Number(b.totalItems || 0), 0);
+
+            document.getElementById('kpi-total-revenue').textContent = formatCurrency(revenue);
+            document.getElementById('kpi-total-bills').textContent = filteredBills.length;
+            document.getElementById('kpi-total-items-sold').textContent = itemsSold;
+
+            const listEl = document.getElementById('history-bills-list');
+            if (filteredBills.length === 0) {
+                listEl.innerHTML = `
+                    <div class="col-span-full bg-white rounded-3xl border border-slate-200 p-12 text-center">
+                        <i data-lucide="calendar-x" class="w-11 h-11 text-slate-300 mx-auto mb-2.5"></i>
+                        <p class="font-display font-bold text-slate-700 text-base">No stored bills for ${showingAllDates ? 'any date' : filterDate}</p>
+                        <p class="text-xs text-slate-400 mt-1">Create an order on the Billing Counter and click "Store Bill".</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            listEl.innerHTML = filteredBills.map(bill => `
+                <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-4">
+                    <div>
+                        <div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="font-display font-extrabold text-base text-slate-900">#${bill.invoiceId}</span>
+                                    <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">${bill.date}</span>
+                                </div>
+                                <p class="text-xs text-slate-500 mt-1">Customer: <span class="font-semibold text-slate-700">${bill.customerName}</span></p>
+                            </div>
+                            <div class="text-right">
+                                <span class="font-display font-extrabold text-xl text-brand-600 tabular-nums">${formatCurrency(bill.grandTotal)}</span>
+                                <p class="text-[11px] text-slate-400 font-semibold">${bill.totalItems} items</p>
+                            </div>
+                        </div>
+
+                        <div class="mt-3 space-y-1.5">
+                            ${(bill.items || []).map(it => `
+                                <div class="flex items-center justify-between text-xs text-slate-600">
+                                    <span>${it.name} <strong class="text-slate-800">×${it.qty}</strong></span>
+                                    <span class="font-semibold text-slate-800 tabular-nums">${formatCurrency(it.lineTotal)}</span>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+
+                    <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <button onclick="deleteStoredBill('${bill.invoiceId}')" class="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer">
+                            Delete
+                        </button>
+                        <button onclick="downloadStoredBillPDF('${bill.invoiceId}')" class="inline-flex items-center gap-1.5 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 rounded-xl transition-all cursor-pointer">
+                            <i data-lucide="file-down" class="w-3.5 h-3.5 text-emerald-400"></i>
+                            <span>Download PDF</span>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+        }
+
+        function showAllDatesHistory() {
+            showingAllDates = true;
+            renderHistoryPanel();
+        }
+
+        function deleteStoredBill(invoiceId) {
+            storedBills = storedBills.filter(b => b.invoiceId !== invoiceId);
+            saveBills();
+            renderHistoryPanel();
+            showToast(`Removed #${invoiceId}`, 'info');
+        }
+
+        function openAddFoodModal() {
+            uploadedImageDataUrl = '';
+            document.getElementById('add-food-form').reset();
+            document.getElementById('upload-status-text').textContent = 'Supports URL or local image';
+            document.getElementById('image-preview-box').classList.add('hidden');
+            document.getElementById('image-preview-box').classList.remove('flex');
+            const modal = document.getElementById('add-food-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeAddFoodModal() {
+            const modal = document.getElementById('add-food-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function openGoogleImageSearch() {
+            const nameInput = (document.getElementById('new-food-name').value || '').trim();
+            const query = encodeURIComponent(nameInput ? `${nameInput} food` : 'south indian tiffin food');
+            window.open(`https://www.google.com/search?tbm=isch&q=${query}`, '_blank', 'noopener,noreferrer');
+        }
+
+        function previewImageUrl(url) {
+            const box = document.getElementById('image-preview-box');
+            const thumb = document.getElementById('image-preview-thumb');
+            const clean = (url || '').trim();
+            if (!clean) {
+                if (!uploadedImageDataUrl) {
+                    box.classList.add('hidden');
+                    box.classList.remove('flex');
+                }
+                return;
+            }
+            uploadedImageDataUrl = '';
+            thumb.src = clean;
+            box.classList.remove('hidden');
+            box.classList.add('flex');
+        }
+
+        function handleLocalImageUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                uploadedImageDataUrl = String(reader.result || '');
+                document.getElementById('new-food-image').value = '';
+                document.getElementById('upload-status-text').textContent = file.name;
+                const box = document.getElementById('image-preview-box');
+                const thumb = document.getElementById('image-preview-thumb');
+                thumb.src = uploadedImageDataUrl;
+                box.classList.remove('hidden');
+                box.classList.add('flex');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function handleCreateFoodItem(event) {
+            event.preventDefault();
+            const name = document.getElementById('new-food-name').value.trim();
+            const price = parseInt(document.getElementById('new-food-price').value, 10);
+            const category = document.getElementById('new-food-category').value;
+            const imageUrl = document.getElementById('new-food-image').value.trim();
+
+            if (!name || !Number.isFinite(price) || price <= 0) return;
+
+            const newItem = {
+                id: `item-${Date.now()}`,
+                name,
+                price,
+                category,
+                badge: `New • ₹${price}`,
+                image: uploadedImageDataUrl || imageUrl || getFallbackImage(name, 'f97316'),
+                fallbackColor: 'f97316'
+            };
+
+            menuItems.unshift(newItem);
+            saveMenu();
+            renderMenuGrid();
+            closeAddFoodModal();
+            showToast(`Added "${name}" (₹${price}) to menu!`, 'success');
+        }
+
+        function generateInvoicePDF(billData) {
+            if (!window.jspdf || !window.jspdf.jsPDF) {
+                showToast('PDF library failed to load. Check internet connection.', 'info');
+                return;
+            }
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(18);
+            doc.text('JJ Family Restaurant — Food Bill Receipt', 40, 50);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(10);
+            doc.text(`Invoice ID: #${billData.invoiceId}`, 40, 72);
+            doc.text(`Date: ${billData.date}`, 40, 88);
+            doc.text(`Customer: ${billData.customerName}`, 40, 104);
+
+            const rows = (billData.items || []).map((it, i) => [
+                String(i + 1),
+                it.name,
+                String(it.qty),
+                `Rs. ${Number(it.price).toFixed(2)}`,
+                `Rs. ${Number(it.lineTotal).toFixed(2)}`
+            ]);
+
+            doc.autoTable({
+                startY: 122,
+                head: [['#', 'Item', 'Qty', 'Rate', 'Amount']],
+                body: rows,
+                theme: 'striped',
+                headStyles: { fillColor: [249, 115, 22] }
+            });
+
+            const finalY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 24 : 260;
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(11);
+            doc.text(`Total Items: ${billData.totalItems}`, 40, finalY);
+            doc.text(`Subtotal: Rs. ${Number(billData.subtotal).toFixed(2)}`, 40, finalY + 18);
+            if (billData.gstEnabled) {
+                doc.text(`GST (5%): Rs. ${Number(billData.gstAmount).toFixed(2)}`, 40, finalY + 36);
+            }
+            doc.setFontSize(13);
+            doc.text(`Grand Total: Rs. ${Number(billData.grandTotal).toFixed(2)}`, 40, finalY + (billData.gstEnabled ? 58 : 40));
+
+            doc.save(`${billData.invoiceId}_${billData.date}.pdf`);
+            showToast(`Downloaded ${billData.invoiceId}.pdf`, 'success');
+        }
+
+        function downloadCurrentBillPDF() {
+            const entries = Object.entries(currentBill)
+                .map(([id, qty]) => {
+                    const item = menuItems.find(m => m.id === id);
+                    return item && qty > 0 ? {
+                        id: item.id,
+                        name: item.name,
+                        price: item.price,
+                        qty,
+                        lineTotal: item.price * qty
+                    } : null;
+                })
+                .filter(Boolean);
+
+            if (entries.length === 0) {
+                showToast('Add items to the bill before downloading a PDF.', 'info');
+                return;
+            }
+
+            const subtotal = entries.reduce((sum, e) => sum + e.lineTotal, 0);
+            const gstEnabled = document.getElementById('gst-toggle').checked;
+            const gstAmount = gstEnabled ? subtotal * 0.05 : 0;
+
+            generateInvoicePDF({
+                invoiceId: `INV-${billCounter}`,
+                date: document.getElementById('bill-date-input').value || getTodayISO(),
+                customerName: (document.getElementById('customer-name-input').value || '').trim() || 'Walk-in Guest',
+                items: entries,
+                totalItems: entries.reduce((sum, e) => sum + e.qty, 0),
+                subtotal,
+                gstEnabled,
+                gstAmount,
+                grandTotal: subtotal + gstAmount
+            });
+        }
+
+        function downloadStoredBillPDF(invoiceId) {
+            const bill = storedBills.find(b => b.invoiceId === invoiceId);
+            if (bill) generateInvoicePDF(bill);
+        }
+
+        function downloadDateSummaryPDF() {
+            if (!window.jspdf || !window.jspdf.jsPDF) {
+                showToast('PDF library failed to load.', 'info');
+                return;
+            }
+            const filterDate = document.getElementById('history-date-filter').value || getTodayISO();
+            const bills = showingAllDates ? storedBills : storedBills.filter(b => b.date === filterDate);
+
+            if (bills.length === 0) {
+                showToast('No bills available for PDF export.', 'info');
+                return;
+            }
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+            const label = showingAllDates ? 'All Dates' : filterDate;
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(16);
+            doc.text(`JJ Family Restaurant — Sales Report (${label})`, 40, 50);
+
+            const rows = bills.map(b => [
+                `#${b.invoiceId}`,
+                b.date,
+                b.customerName,
+                String(b.totalItems),
+                `Rs. ${Number(b.grandTotal).toFixed(2)}`
+            ]);
+
+            doc.autoTable({
+                startY: 72,
+                head: [['Invoice', 'Date', 'Customer', 'Items', 'Total']],
+                body: rows,
+                theme: 'striped',
+                headStyles: { fillColor: [16, 185, 129] }
+            });
+
+            const totalRev = bills.reduce((s, b) => s + Number(b.grandTotal || 0), 0);
+            const totalQty = bills.reduce((s, b) => s + Number(b.totalItems || 0), 0);
+            const y = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 24 : 240;
+
+            doc.setFontSize(12);
+            doc.text(`Total Bills: ${bills.length}   |   Total Items Sold: ${totalQty}   |   Revenue: Rs. ${totalRev.toFixed(2)}`, 40, y);
+            doc.save(`Sales_Report_${label.replace(/\s+/g, '_')}.pdf`);
+            showToast('Exported PDF sales report!', 'success');
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('bill-date-input').value = getTodayISO();
+            document.getElementById('history-date-filter').value = getTodayISO();
+            updateClock();
+            setInterval(updateClock, 1000);
+            updateCurrentBillIdLabel();
+            updateSavedBillsBadge();
+            renderMenuGrid();
+            renderBillPanel();
+            syncWithFirebase();
+            lucide.createIcons();
+        });
+    </script>
+</body>
+</html>
